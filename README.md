@@ -114,14 +114,24 @@ the suite (now with outline and highlight colours).
 
 The song keys act on the songs chosen in the list, or on the song that's playing when none are chosen.
 
-## Install
+## Install and update
 
-1. Download `Gekko.zip` from the newest numbered release:
-   https://github.com/Sezekai/gekko/releases/latest/download/Gekko.zip (older versions stay under **Releases**).
+1. Download `Gekko-vX.Y.Z-windows.zip` from the newest release: https://github.com/Sezekai/gekko/releases/latest
+   (older versions stay under **Releases**).
 2. Extract it into `E:\Pictures` so the program sits at `E:\Pictures\Gekko\App\Gekko.exe`.
 3. Run `Gekko.exe` and add your music folders.
 
-Updating = replace the `App` folder. Nothing else is touched.
+**Updating:** press **Update**. Gekko checks for a new version when it starts and twice a day; a new one shows as
+a chip in the status bar and in Settings > About. Update shows the version, its size and what's new, downloads it
+as a job (bar, %, MB, speed, time elapsed and left, Stop), checks it, then "Restart now" or "When I quit". Gekko
+closes, the new version goes in place of the `App` folder, and Gekko opens again ("Updated to X"). If anything
+goes wrong the old version is put back, and Gekko says why the next time it opens. Settings, the library and the
+cache aren't touched, because they live outside `App`.
+
+Tether updates Gekko from the phone the same way (it reads `App\app-info.json`), and `Gekko.exe --quit` closes a
+running Gekko properly.
+
+By hand: replace the `App` folder. Nothing else is touched.
 
 ## Where things live
 

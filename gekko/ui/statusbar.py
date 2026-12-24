@@ -122,6 +122,7 @@ class HwChip(QFrame):
 
 class StatusBar(QWidget):
     openLog = Signal()
+    updateClicked = Signal()
 
     def __init__(self, queue: JobQueue, parent=None):
         super().__init__(parent)
@@ -164,6 +165,10 @@ class StatusBar(QWidget):
         self.stop_btn.setToolTip("Stop this and empty the queue (finished work is kept)")
         self.stop_btn.clicked.connect(self._stop)
         lay.addWidget(self.stop_btn)
+        self.update_chip = button("Update", "download", "primary")
+        self.update_chip.clicked.connect(self.updateClicked.emit)
+        self.update_chip.hide()
+        lay.addWidget(self.update_chip)
         self.log_btn = button("Log", "log", "ghost")
         self.log_btn.setToolTip("Show the log (L)")
         self.log_btn.clicked.connect(self.openLog.emit)
@@ -185,6 +190,13 @@ class StatusBar(QWidget):
         queue.progressed.connect(self._soon.start)
         queue.finishedJob.connect(lambda _qj: self.refresh())
         self.refresh()
+
+    def set_update(self, text: str | None, tip: str = "") -> None:
+        """The update chip: "Update to 1.3.1", or hidden."""
+        self.update_chip.setVisible(bool(text))
+        if text:
+            self.update_chip.setText(text)
+            self.update_chip.setToolTip(tip)
 
     # ---- identification state (from IdentifyQueue via the hub) -------------------
     def set_identify(self, st: dict) -> None:

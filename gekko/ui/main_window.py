@@ -453,6 +453,10 @@ class MainWindow(QMainWindow):
         outer.addWidget(self.player_bar)
         self.status = StatusBar(self.queue)
         self.status.openLog.connect(lambda: self.toggle_log(True))
+        from .update_ui import UpdateManager
+        self.updates = UpdateManager(self)      # started by app.main(), so tests never ask GitHub
+        self.updates.changed.connect(self._update_changed)
+        self.status.updateClicked.connect(self.updates.update)
         outer.addWidget(self.status)
         self.title_bar.pills.addWidget(self.status.job_pill)
         self.title_bar.pills.addWidget(self.status.id_pill)
@@ -954,8 +958,27 @@ class MainWindow(QMainWindow):
         self.close()
 
     # ---- closing ----------------------------------------------------------------------------------------------
+    def quit_properly(self) -> None:
+        """Close the way Quit does, without asking: running jobs stop (finished work is kept), everything is
+        saved. Used by "Gekko.exe --quit" (Tether, the update script) and by Restart now."""
+        self._quitting = True
+        self.close()
+
+    def _update_changed(self) -> None:
+        u = self.updates
+        if u.state in ("available", "downloading", "ready") and u.release is not None:
+            self.status.set_update({"available": f"Update to {u.release.version}",
+                                    "downloading": f"Downloading {u.release.version}",
+                                    "ready": f"Install {u.release.version}"}[u.state], u.message)
+        else:
+            self.status.set_update(None)
+
+    def quit_for_update(self) -> None:
+        self.quit_properly()
+
     def closeEvent(self, e):
-        if self.queue.busy() and not self.queue.current.name.startswith("Checking"):
+        if (self.queue.busy() and not self.queue.current.name.startswith("Checking")
+                and not getattr(self, "_quitting", False)):
             if not dialogs.ask(self, "Stop and close?", f"{self.queue.current.name} is still running"
                                + (f", with {len(self.queue.waiting)} more queued" if self.queue.waiting else "")
                                + ". Finished work is kept.", "Stop and close", "Keep working"):
@@ -975,6 +998,8 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         safemode.clean_exit()
+        if getattr(self, "updates", None) is not None:
+            self.updates.on_quit()
         super().closeEvent(e)
 
     def resizeEvent(self, e):

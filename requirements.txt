@@ -5,3 +5,5 @@ shazamio==0.9.0
 python-mpv==1.0.8
 mutagen>=1.47
 Send2Trash>=1.8
+truststore>=0.9
+certifi>=2024.2.2

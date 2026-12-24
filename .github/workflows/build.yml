@@ -82,16 +82,29 @@ jobs:
         id: pkg
         shell: pwsh
         run: |
-          $ver = (Select-String -Path gekko/__init__.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
-          "version=$ver" >> $env:GITHUB_OUTPUT
-          New-Item -ItemType Directory -Force out/Gekko | Out-Null
-          Copy-Item -Recurse dist/App out/Gekko/App
-          Copy-Item README.md out/Gekko/README.txt
-          Compress-Archive -Path out/Gekko -DestinationPath "Gekko.zip" -CompressionLevel Optimal
-          Get-Item "Gekko.zip" | Select-Object Name, Length
+          $v = (Select-String -Path gekko/__init__.py -Pattern 'VERSION = "(.+)"').Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          $pkg = "package\Gekko\App"
+          New-Item -ItemType Directory -Force "package\Gekko" | Out-Null
+          Copy-Item -Recurse dist\App $pkg
+          Copy-Item README.md package\Gekko\README.txt
+          # Update kit (app-standards updates/UPDATES.md): the swap script and app-info.json go in App\
+          Copy-Item "tools\updates\apply-update.ps1" $pkg
+          $info = [ordered]@{ schema = 1; id = "gekko"; name = "Gekko"; version = $v; repo = "Sezekai/gekko"; exe = "Gekko.exe";
+            quitArg = "--quit"; windowsAsset = "-windows.zip"; androidAsset = ""; androidPackage = ""; processNames = @() }
+          [IO.File]::WriteAllText((Join-Path $pkg "app-info.json"), ($info | ConvertTo-Json))
+          Compress-Archive -Path "package\Gekko" -DestinationPath "Gekko-v$v-windows.zip" -CompressionLevel Optimal
+          Get-Item "Gekko-v$v-windows.zip" | Select-Object Name, Length
+
+      # If this fails, nothing is tagged or published.
+      - name: Test updating from inside the app, and --quit
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\bin;$env:PATH"
+          ./tools/updates/test-update.ps1 -Package "package\Gekko" -Zip "Gekko-v${{ steps.pkg.outputs.version }}-windows.zip" -Version "${{ steps.pkg.outputs.version }}" -Exe "Gekko.exe" -Prefix "GEKKO"
 
       # Numbered releases (STANDARDS.md): each version gets its own tag and release, kept for going back.
-      # The newest is always at https://github.com/Sezekai/gekko/releases/latest/download/Gekko.zip
+      # The newest is always on https://github.com/Sezekai/gekko/releases/latest
       - name: Tag this version
         shell: pwsh
         run: |
@@ -105,6 +118,6 @@ jobs:
           tag_name: v${{ steps.pkg.outputs.version }}
           name: Gekko ${{ steps.pkg.outputs.version }}
           body_path: RELEASE_NOTES.md
-          files: Gekko.zip
+          files: Gekko-v${{ steps.pkg.outputs.version }}-windows.zip
           overwrite_files: true
           make_latest: true

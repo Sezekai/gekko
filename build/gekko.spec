@@ -8,7 +8,7 @@ ROOT = Path(SPECPATH).parent
 
 datas = [(str(ROOT / "assets"), "assets")]
 binaries = [(str(p), "bin") for p in (ROOT / "bin").glob("*") if p.is_file()]
-hidden = ["mpv", "mutagen"]
+hidden = ["mpv", "mutagen", "truststore", "certifi", "gekko.core.app_updater"]
 for pkg in ("shazamio", "shazamio_core", "aiohttp_retry", "pydantic", "mutagen"):
     d, b, h = collect_all(pkg)
     datas += d

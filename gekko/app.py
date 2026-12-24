@@ -76,8 +76,8 @@ def _crash_log() -> None:
 SERVER = "Gekko-single-instance"
 
 
-def _already_running() -> bool:
-    """If Gekko is already open, ask it to come forward and return True (STANDARDS.md, "One window only")."""
+def _send(msg: bytes) -> bool:
+    """Send msg to the copy of Gekko that's open. False if none is."""
     import getpass
 
     from PySide6.QtNetwork import QLocalSocket
@@ -85,17 +85,31 @@ def _already_running() -> bool:
     sock.connectToServer(f"{SERVER}-{getpass.getuser()}")
     if not sock.waitForConnected(400):
         return False
-    if sys.platform == "win32":
+    if msg == b"show" and sys.platform == "win32":
         try:
             import ctypes
             ctypes.windll.user32.AllowSetForegroundWindow(-1)   # ASFW_ANY: let the open copy come to the front
         except Exception:
             pass
-    sock.write(b"show")
+    sock.write(msg)
     sock.flush()
-    sock.waitForBytesWritten(400)
+    sock.waitForBytesWritten(1000)
     sock.disconnectFromServer()
     return True
+
+
+def _already_running() -> bool:
+    """If Gekko is already open, ask it to come forward and return True (STANDARDS.md, "One window only")."""
+    return _send(b"show")
+
+
+def quit_running() -> int:
+    """Gekko.exe --quit: ask the open copy to close properly (as Quit does). Never opens a window; with nothing
+    running it just exits (UPDATES.md rule 4)."""
+    from PySide6.QtCore import QCoreApplication
+    app = QCoreApplication.instance() or QCoreApplication(sys.argv)  # noqa: F841
+    _send(b"quit")
+    return 0
 
 
 def _listen(window) -> object:
@@ -107,21 +121,47 @@ def _listen(window) -> object:
     server = QLocalServer()
     server.listen(name)
 
-    def wake():
-        c = server.nextPendingConnection()
-        if c is not None:
-            c.readyRead.connect(lambda: c.readAll())
+    def show():
         if window.isMinimized():
             window.showNormal()
         window.show()
         window.raise_()
         window.activateWindow()
 
-    server.newConnection.connect(wake)
+    def handle(c, got: bytearray):
+        got += bytes(c.readAll())
+        if b"quit" in got:
+            got.clear()
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, window.quit_properly)
+        elif b"show" in got:
+            got.clear()
+            show()
+
+    def arrived():
+        c = server.nextPendingConnection()
+        if c is None:
+            return
+        got = bytearray()
+        c.readyRead.connect(lambda: handle(c, got))
+        c.disconnected.connect(c.deleteLater)
+        if c.bytesAvailable():
+            handle(c, got)
+
+    server.newConnection.connect(arrived)
     return server
 
 
 def main() -> int:
+    # Update kit hooks (app-standards updates/UPDATES.md): none of these opens a window.
+    if "--quit" in sys.argv:
+        return quit_running()
+    if "--selftest-update-done" in sys.argv:
+        from .updates import selftest_update_done
+        return selftest_update_done()
+    if "--selftest-update" in sys.argv:
+        from .updates import selftest_update
+        return selftest_update()
     if "--selftest" in sys.argv:
         i = sys.argv.index("--selftest")
         return selftest(sys.argv[i + 1] if len(sys.argv) > i + 1 else "selftest.json")
@@ -177,6 +217,7 @@ def main() -> int:
     w = MainWindow()
     server = _listen(w)  # noqa: F841  (kept alive for the life of the app)
     w.show()
+    w.updates.start()
     log.info("%s started", APP_NAME)
     code = app.exec()
     log.info("%s closed", APP_NAME)

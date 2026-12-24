@@ -67,6 +67,7 @@ class SettingsPage(QWidget):
         left.addWidget(self._playback_card())
         left.addWidget(self._tidy_card())
         left.addStretch(1)
+        right.addWidget(self._about_card())
         right.addWidget(self._identify_card())
         self.storage_panel = self._storage_card()
         right.addWidget(self.storage_panel)
@@ -93,6 +94,51 @@ class SettingsPage(QWidget):
             self.scroll.ensureWidgetVisible(self.storage_panel, 0, 40)
 
     # ---- helpers -------------------------------------------------------------------
+    # ---- About and updates ----------------------------------------------------------------------------------
+    def _updates(self):
+        return getattr(self.window(), "updates", None)
+
+    def _about_card(self) -> QFrame:
+        from ..updates import current_version
+        c, l = self._section("About", "Gekko updates itself; your settings and library are never touched")
+        row = QHBoxLayout()
+        v = label(f"Gekko {current_version()}", "h2")
+        row.addWidget(v)
+        row.addStretch(1)
+        self.check_btn = button("Check for updates", "refresh", "ghost")
+        self.check_btn.clicked.connect(lambda: self._updates() and self._updates().check())
+        row.addWidget(self.check_btn)
+        self.update_btn = button("Update", "download", "primary")
+        self.update_btn.clicked.connect(lambda: self._updates() and self._updates().update())
+        row.addWidget(self.update_btn)
+        l.addLayout(row)
+        self.update_msg = label("", "muted", wrap=True)
+        l.addWidget(self.update_msg)
+        u = self._updates()
+        if u is not None and not getattr(self, "_about_hooked", False):
+            self._about_hooked = True
+            u.changed.connect(self._about_refresh)
+        self._about_refresh()
+        return c
+
+    def _about_refresh(self) -> None:
+        if not hasattr(self, "update_msg"):
+            return
+        try:
+            u = self._updates()
+            st = u.state if u else "idle"
+            r = u.release if u else None
+            self.update_btn.setVisible(st in ("available", "ready") and r is not None)
+            if r is not None:
+                self.update_btn.setText(f"Install {r.version}" if st == "ready" else f"Update to {r.version}")
+            self.check_btn.setEnabled(st not in ("checking", "downloading"))
+            msg = u.message if u and u.message else "Gekko checks for a new version when it starts and twice a day."
+            if u and u.checked_at and st == "none":
+                msg += time.strftime(" Checked at %H:%M.", time.localtime(u.checked_at))
+            self.update_msg.setText(msg)
+        except RuntimeError:      # the card was rebuilt
+            pass
+
     def _section(self, title: str, sub: str = "") -> tuple[QFrame, QVBoxLayout]:
         c = panel()
         l = QVBoxLayout(c)

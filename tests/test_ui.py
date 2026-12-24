@@ -383,3 +383,86 @@ def test_clicking_the_playing_title_opens_its_album(win, qapp):
     actions.go_album(r)
     settle(qapp, 0.05)
     assert seen and seen[-1][0] == "album"
+
+
+def test_quit_from_another_copy(win, qapp, monkeypatch):
+    """Gekko.exe --quit (Tether and the update script use it) asks the open copy to close properly."""
+    from gekko import app as gapp
+    asked = []
+    monkeypatch.setattr(win, "quit_properly", lambda: asked.append(True))
+    server = gapp._listen(win)
+    assert gapp._send(b"quit")
+    for _ in range(40):
+        settle(qapp, 0.05)
+        if asked:
+            break
+    assert asked
+    server.close()
+
+
+def test_updating_from_inside(win, qapp, monkeypatch):
+    from gekko import updates
+    from gekko.core.app_updater import Release
+    from gekko.ui import dialogs, update_ui
+
+    class Fake:
+        def __init__(self):
+            self.installed = None
+            self.progress = type("P", (), {"speed": 2_000_000})()
+
+        def cant_update(self):
+            return None
+
+        def check(self):
+            return Release(version="9.9.9", page="", notes="New things\n- one\n- two", asset="Gekko-v9.9.9-windows.zip",
+                           url="http://x/", size=50_000_000, newer=True)
+
+        def download(self, r, progress=None, cancelled=None):
+            for i in range(5):
+                progress(i * 10_000_000, r.size)
+            progress(r.size, r.size)
+            return None
+
+        def install(self, restart=True, restart_args=""):
+            self.installed = restart
+
+    fake = Fake()
+    monkeypatch.setattr(updates, "get_updater", lambda: fake)
+    asks = []
+    monkeypatch.setattr(dialogs, "ask", lambda *a, **k: asks.append(a[2]) or True)
+    monkeypatch.setattr(dialogs, "choose", lambda *a, **k: "quit")
+    u = win.updates
+    u.check(quiet=True)
+    for _ in range(60):
+        settle(qapp, 0.05)
+        if u.state == "available":
+            break
+    assert u.state == "available" and win.status.update_chip.isVisible()
+    assert "Update to 9.9.9" in win.status.update_chip.text()
+    u.update()
+    for _ in range(100):
+        settle(qapp, 0.05)
+        if u.state == "ready":
+            break
+    assert u.state == "ready" and "47.7 MB" in asks[0] and "New things" in asks[0]
+    assert u.install_on_quit and not u.restart_on_quit
+    u.on_quit()
+    assert fake.installed is False
+    u.install_on_quit = False
+    u.state = "idle"
+    u.release = None
+    win._update_changed()
+    assert not win.status.update_chip.isVisible()
+    _ = update_ui
+
+
+def test_updated_to_and_selftest_done(fresh):
+    from gekko import VERSION, updates
+    from gekko.core import paths
+    from gekko.core.settings import get_settings
+    s = get_settings()
+    s.set("app.lastVersion", "0.0.1")
+    assert updates.just_updated(s) == VERSION
+    assert updates.just_updated(s) is None
+    assert updates.selftest_update_done() == 0
+    assert (paths.data_dir() / "logs" / "update-selftest.txt").read_text().strip() == f"UPDATED {VERSION}"
