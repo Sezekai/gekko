@@ -94,6 +94,8 @@ def _send(msg: bytes) -> bool:
     sock.write(msg)
     sock.flush()
     sock.waitForBytesWritten(1000)
+    # Wait for the open copy to say it got it: on Windows, hanging up straight away can lose the message.
+    sock.waitForReadyRead(3000)
     sock.disconnectFromServer()
     return True
 
@@ -130,6 +132,9 @@ def _listen(window) -> object:
 
     def handle(c, got: bytearray):
         got += bytes(c.readAll())
+        if b"quit" in got or b"show" in got:
+            c.write(b"ok")
+            c.flush()
         if b"quit" in got:
             got.clear()
             from PySide6.QtCore import QTimer

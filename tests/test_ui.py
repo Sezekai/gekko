@@ -390,13 +390,17 @@ def test_quit_from_another_copy(win, qapp, monkeypatch):
     from gekko import app as gapp
     asked = []
     monkeypatch.setattr(win, "quit_properly", lambda: asked.append(True))
+    import threading
     server = gapp._listen(win)
-    assert gapp._send(b"quit")
-    for _ in range(40):
+    sent = []
+    t = threading.Thread(target=lambda: sent.append(gapp._send(b"quit")))   # another process, in real life
+    t.start()
+    for _ in range(80):
         settle(qapp, 0.05)
-        if asked:
+        if asked and not t.is_alive():
             break
-    assert asked
+    t.join(5)
+    assert asked and sent == [True]
     server.close()
 
 
