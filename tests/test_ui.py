@@ -471,3 +471,50 @@ def test_updated_to_and_selftest_done(fresh):
     assert updates.just_updated(s) is None
     assert updates.selftest_update_done() == 0
     assert (paths.data_dir() / "logs" / "update-selftest.txt").read_text().strip() == f"UPDATED {VERSION}"
+
+
+def test_restart_now_quits_only_once_the_install_started(win, qapp, monkeypatch):
+    """UPDATES.md "Quit only if the install started" (kit 1.2)."""
+    from gekko import updates
+    from gekko.core.app_updater import Release, UpdateError
+    from gekko.ui import dialogs
+    order = []
+
+    class Fake:
+        fail = True
+
+        def install(self, restart=True, restart_args=""):
+            order.append(("install", restart))
+            if self.fail:
+                raise UpdateError("The download is missing.")
+
+    fake = Fake()
+    monkeypatch.setattr(updates, "get_updater", lambda: fake)
+    shown = []
+    monkeypatch.setattr(dialogs, "info", lambda *a, **k: shown.append(a[2]))
+    monkeypatch.setattr(win, "quit_for_update", lambda: order.append(("quit",)))
+    u = win.updates
+    u.release = Release(version="9.9.9", page="", notes="", asset="a-windows.zip", url="http://x/", size=1, newer=True)
+    u.state = "ready"
+    # it fails: Gekko says why, stays open, and the update is still ready to try again
+    u.restart_now()
+    assert order == [("install", True)] and "The download is missing." in shown[0]
+    assert u.state == "ready" and not u.install_on_quit
+    win._update_changed()
+    assert "Install 9.9.9" in win.status.update_chip.text()
+    # it starts: only then does Gekko quit, and closing doesn't start it a second time
+    fake.fail = False
+    order.clear()
+    u.restart_now()
+    assert order == [("install", True), ("quit",)]
+    u.on_quit()
+    assert order == [("install", True), ("quit",)]
+    # When I quit: installed on the way out; a failure only goes to the log
+    fake.fail = True
+    order.clear()
+    u.install_on_quit, u.restart_on_quit = True, False
+    u.on_quit()
+    assert order == [("install", False)]
+    u.install_on_quit = False
+    u.state, u.release = "idle", None
+    win._update_changed()

@@ -153,19 +153,36 @@ class UpdateManager(QObject):
                               "Your settings and library stay as they are.",
                               [("now", "Restart now"), ("quit", "When I quit")], cancel="Not now")
         if pick == "now":
-            self.install_on_quit, self.restart_on_quit = True, True
-            self.win.quit_for_update()
+            self.restart_now()
         elif pick == "quit":
             self.install_on_quit, self.restart_on_quit = True, False
             self.message = f"Gekko {r.version} goes in when you close Gekko."
             self.changed.emit()
 
+    def restart_now(self) -> None:
+        """Start the install first; only once it has started, stop the jobs and quit (UPDATES.md, "Quit only if
+        the install started"). If it can't start, say why and keep Gekko, its jobs and the update as they are."""
+        r = self.release
+        try:
+            updates.get_updater().install(restart=True)
+        except Exception as e:  # noqa: BLE001
+            log.error("couldn't start the update: %s", e)
+            self.state = "ready"
+            self.message = f"Gekko {r.version} is downloaded, but the install didn't start: {e}"
+            self.changed.emit()
+            dialogs.info(self.win, "The update didn't start",
+                         f"{e}\n\nGekko keeps running as it was. Gekko {r.version} is still downloaded: press "
+                         f"Install {r.version} in the status bar or Settings > About to try again.")
+            return
+        self.install_on_quit = False         # it's already on its way; the window mustn't start it twice
+        self.win.quit_for_update()
+
     # ---- closing ---------------------------------------------------------------------------------------------
     def on_quit(self) -> None:
-        """Called by the window once it's really closing (jobs stopped, everything saved)."""
+        """Called by the window once it's really closing (jobs stopped, everything saved): "When I quit"."""
         if not self.install_on_quit:
             return
         try:
             updates.get_updater().install(restart=self.restart_on_quit)
         except Exception as e:  # noqa: BLE001
-            log.error("couldn't start the update: %s", e)
+            log.error("couldn't install the update on the way out: %s", e)
